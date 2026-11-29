@@ -51,11 +51,17 @@ Kernel version, CPU, GPU and memory can only be changed in fastfetch. The real v
 
 ## Install
 
-### Arch Linux (AUR)
+### Arch Linux
+
+The repository has a PKGBUILD, so you can build a proper package with makepkg:
 
 ```sh
-yay -S distrolarp-git
+git clone https://github.com/i796/distrolarp
+cd distrolarp
+makepkg -si
 ```
+
+An AUR package (`distrolarp-git`) is ready and will be uploaded once AUR account registration reopens.
 
 ### Manual
 
