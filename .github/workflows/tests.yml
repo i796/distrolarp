@@ -1,0 +1,26 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.12", "3.13"]
+        fastfetch: ["2.15.0", "latest"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install fastfetch ${{ matrix.fastfetch }}
+        run: |
+          if [ "${{ matrix.fastfetch }}" = latest ]; then
+            url=https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb
+          else
+            url=https://github.com/fastfetch-cli/fastfetch/releases/download/${{ matrix.fastfetch }}/fastfetch-linux-amd64.deb
+          fi
+          curl -fsSL -o ff.deb "$url" && sudo apt-get install -y ./ff.deb
+          fastfetch --version
+      - run: pip install pytest pillow ruff
+      - run: ruff check .
+      - run: python -m pytest -q tests

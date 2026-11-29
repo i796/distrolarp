@@ -1,0 +1,4 @@
+{
+  "logo": "debian",
+  "modules": [ { "type": "os" }, { "type": "title" }, { "type": "kernel" } ],
+}

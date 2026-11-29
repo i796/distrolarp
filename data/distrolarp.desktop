@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=DistroLarp
+GenericName=fastfetch distro switcher
+GenericName[ru]=Смена дистрибутива для fastfetch
+Comment=Make fastfetch show any distro, hostname, kernel and hardware, with your own pictures
+Comment[ru]=Любой дистрибутив, hostname, ядро и железо в fastfetch, плюс свои картинки
+Exec=distrolarp
+Icon=distrolarp
+Terminal=false
+Categories=Utility;Settings;System;
+Keywords=fastfetch;neofetch;distro;logo;ascii;os-release;rice;unixporn;
+StartupWMClass=distrolarp

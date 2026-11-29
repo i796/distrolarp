@@ -1,0 +1,6 @@
+line-length = 120
+target-version = "py39"
+
+[lint]
+select = ["E", "F", "W", "B"]
+ignore = ["B905", "E501"]  # zip(strict=) needs 3.10 (we support 3.9); long UI strings are fine

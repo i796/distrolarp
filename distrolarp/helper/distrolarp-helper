@@ -1,0 +1,143 @@
+#!/bin/bash
+# distrolarp-helper — root side of DistroLarp.
+# Installed to /usr/local/libexec/distrolarp-helper, called via pkexec.
+#
+#   apply <name|-> <logo|-> <host|->   rewrite display fields of os-release / lsb-release
+#                                      and/or set the hostname ("-" = leave that part alone)
+#   restore                            put the original files and hostname back
+#   reapply                            re-apply saved distro name (pacman hook)
+#   status                             print current applied name (or nothing)
+#
+# Only NAME, PRETTY_NAME, LOGO (os-release) and DISTRIB_ID, DISTRIB_DESCRIPTION
+# (lsb-release) are changed. ID / ID_LIKE are never touched, so pacman, AUR
+# helpers, Bedrock's brl, Steam etc. keep detecting the real system.
+#
+# DS_ROOT is only for testing in a sandbox; pkexec clears the environment.
+set -euo pipefail
+umask 022
+
+ROOT="${DS_ROOT:-}"
+OS="$ROOT/etc/os-release"
+LSB="$ROOT/etc/lsb-release"
+HOSTFILE="$ROOT/etc/hostname"
+STATE="$ROOT/etc/distrolarp"
+
+die() { echo "distrolarp-helper: $*" >&2; exit 1; }
+
+valid_name() { [[ $1 =~ ^[A-Za-z0-9\ ._+()/:,!\&-]{1,64}$ ]]; }
+valid_logo() { [[ $1 =~ ^[A-Za-z0-9._-]{1,64}$ ]]; }
+valid_host() { [[ $1 =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; }
+
+backup() {
+    mkdir -p "$STATE"
+    # Only the first time: a second apply must not save the spoofed file as "original".
+    if [[ ! -e $STATE/os-release.orig && ! -L $STATE/os-release.orig ]]; then
+        cp -P "$OS" "$STATE/os-release.orig"
+        cp -L "$OS" "$STATE/os-release.content"
+    fi
+    if [[ -e $LSB && ! -e $STATE/lsb-release.orig && ! -L $STATE/lsb-release.orig ]]; then
+        cp -P "$LSB" "$STATE/lsb-release.orig"
+        cp -L "$LSB" "$STATE/lsb-release.content"
+    fi
+}
+
+# set_keys <src> <dst> KEY=VALUE...  — replace KEY lines, append missing ones
+set_keys() {
+    local src=$1 dst=$2; shift 2
+    awk -v pairs="$(printf '%s\n' "$@")" '
+        BEGIN { n = split(pairs, arr, "\n")
+                for (i = 1; i <= n; i++) if (arr[i] != "") {
+                    k = substr(arr[i], 1, index(arr[i], "=") - 1)
+                    val[k] = substr(arr[i], index(arr[i], "=") + 1); order[++m] = k } }
+        { k = $0; sub(/=.*/, "", k)
+          if (k in val) { print k "=\"" val[k] "\""; done[k] = 1 } else print }
+        END { for (i = 1; i <= m; i++) if (!(order[i] in done)) print order[i] "=\"" val[order[i]] "\"" }
+    ' "$src" > "$dst"
+}
+
+# replace_file <tmp> <target>  — target may be a symlink; replace it with a real file
+replace_file() {
+    chmod 644 "$1"
+    rm -f "$2"
+    mv -f "$1" "$2"
+}
+
+set_hostname() {
+    if [[ -n $ROOT ]]; then
+        echo "$1" > "$HOSTFILE"
+    elif command -v hostnamectl >/dev/null && hostnamectl set-hostname "$1" 2>/dev/null; then
+        :
+    else  # no systemd (Artix, Void, Gentoo/OpenRC, Alpine…)
+        echo "$1" > "$HOSTFILE"
+        hostname "$1" 2>/dev/null || echo "$1" > /proc/sys/kernel/hostname
+    fi
+}
+
+apply_name() {
+    local name=$1 logo=$2
+    backup
+    local tmp
+    tmp=$(mktemp "$ROOT/etc/.os-release.XXXXXX")
+    set_keys "$STATE/os-release.content" "$tmp" "NAME=$name" "PRETTY_NAME=$name" "LOGO=$logo"
+    replace_file "$tmp" "$OS"
+    if [[ -e $STATE/lsb-release.content ]]; then
+        tmp=$(mktemp "$ROOT/etc/.lsb-release.XXXXXX")
+        set_keys "$STATE/lsb-release.content" "$tmp" "DISTRIB_ID=${name%% *}" "DISTRIB_DESCRIPTION=$name"
+        replace_file "$tmp" "$LSB"
+    fi
+    printf '%s\n%s\n' "$name" "$logo" > "$STATE/current"
+}
+
+apply_host() {
+    mkdir -p "$STATE"
+    [[ -e $STATE/hostname.orig ]] || cat "$HOSTFILE" > "$STATE/hostname.orig"
+    set_hostname "$1"
+    echo "$1" > "$STATE/hostname.current"
+}
+
+apply() {
+    local name=$1 logo=$2 host=$3
+    if [[ $name != - ]]; then
+        valid_name "$name" || die "invalid name: $name"
+        valid_logo "$logo" || die "invalid logo: $logo"
+    fi
+    if [[ $host != - ]]; then valid_host "$host" || die "invalid hostname: $host"; fi
+    [[ $name != - ]] && apply_name "$name" "$logo"
+    [[ $host != - ]] && apply_host "$host"
+    return 0
+}
+
+restore() {
+    if [[ -e $STATE/os-release.orig || -L $STATE/os-release.orig ]]; then
+        rm -f "$OS"; cp -P "$STATE/os-release.orig" "$OS"
+    fi
+    if [[ -e $STATE/lsb-release.orig || -L $STATE/lsb-release.orig ]]; then
+        rm -f "$LSB"; cp -P "$STATE/lsb-release.orig" "$LSB"
+    fi
+    if [[ -s $STATE/hostname.orig ]]; then
+        local h; h=$(head -n1 "$STATE/hostname.orig")
+        valid_host "$h" && set_hostname "$h"
+    fi
+    rm -rf "$STATE"
+}
+
+reapply() {
+    [[ -f $STATE/current ]] || exit 0
+    local name; name=$(sed -n 1p "$STATE/current")
+    # A package upgrade (filesystem, lsb-release) put fresh files back: re-capture them as the originals.
+    if [[ -L $OS ]] || ! grep -qxF "PRETTY_NAME=\"$name\"" "$OS"; then
+        rm -f "$STATE/os-release.orig" "$STATE/os-release.content"
+    fi
+    if [[ -e $LSB ]] && ! grep -qxF "DISTRIB_DESCRIPTION=\"$name\"" "$LSB"; then
+        rm -f "$STATE/lsb-release.orig" "$STATE/lsb-release.content"
+    fi
+    apply "$name" "$(sed -n 2p "$STATE/current")" -
+}
+
+case "${1:-}" in
+    apply)   [[ $# -eq 4 ]] || die "usage: apply <name|-> <logo|-> <host|->"; apply "$2" "$3" "$4" ;;
+    restore) restore ;;
+    reapply) reapply ;;
+    status)  [[ -f $STATE/current ]] && sed -n 1p "$STATE/current" || true ;;
+    *) die "usage: apply <name|-> <logo|-> <host|-> | restore | reapply | status" ;;
+esac
