@@ -10,6 +10,7 @@
     { "type": "os", "key": "   OS", "keyColor": "red" },
     { "type": "kernel", "key": "   Kernel", "format": "{2}", "keyColor": "red" },
     { "type": "uptime", "key": "  󱫐 Uptime", "keyColor": "red" },
+    { "type": "packages", "key": "  󰏗 Packages", "keyColor": "green" },
     { "type": "wm", "key": "   WM", "keyColor": "yellow" },
     { "type": "de", "key": "  󰧨 DE", "keyColor": "yellow" },
     { "type": "custom", "format": "├────────────────────────────────────────┤" },
@@ -17,6 +18,7 @@
     { "type": "gpu", "key": "  󰊴 GPU", "format": "{1} {2}", "keyColor": "blue" },
     { "type": "gpu", "key": "   Driver", "format": "{3}", "keyColor": "magenta" },
     { "type": "memory", "key": "   Memory", "keyColor": "magenta" },
+    { "type": "display", "key": "  󰍹 Display", "keyColor": "green" },
     { "type": "custom", "format": "└────────────────────────────────────────┘" },
     { "type": "colors", "paddingLeft": 2, "symbol": "circle" }
   ]

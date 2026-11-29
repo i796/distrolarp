@@ -143,6 +143,27 @@ RAM_PRESETS = ["8 GiB", "16 GiB", "32 GiB", "64 GiB", "128 GiB", "256 GiB", "512
 RAM_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(MiB|MB|GiB|GB|TiB|TB|M|G|T)?\s*$", re.I)
 MEM_MARK = "#distrolarp-mem"
 LEGACY_MEM_MARKS = ("#distro-switcher-mem",)  # written by pre-release builds (then called Distro Switcher)
+DISPLAY_PRESETS = [
+    "3840x2160 @ 240Hz [External]", "2560x1440 @ 165Hz [External]", "1920x1080 @ 60Hz [External]",
+    "5120x1440 @ 240Hz [External]", "7680x4320 @ 120Hz [External]", "3440x1440 @ 175Hz [External]",
+    "3456x2234 @ 120Hz [Built-in]", "2880x1800 @ 120Hz [Built-in]", "1024x768 @ 60Hz [External]",
+]
+PACKAGES_PRESETS = ["1337 (emerge)", "42069 (nix-system)", "1 (pacman)", "9001 (dpkg), 12 (snap)",
+                    "2718 (rpm), 31 (flatpak)", "420 (xbps)"]
+# package manager each distro would show in the Packages line
+PKG_MANAGER = {
+    "arch": "pacman", "blackarch": "pacman", "manjaro": "pacman", "endeavouros": "pacman", "endeavour": "pacman",
+    "garuda": "pacman", "artix": "pacman", "archcraft": "pacman", "cachyos": "pacman", "omarchy": "pacman",
+    "steamos": "pacman", "gentoo": "emerge", "funtoo": "emerge", "debian": "dpkg", "ubuntu": "dpkg",
+    "kubuntu": "dpkg", "xubuntu": "dpkg", "lubuntu": "dpkg", "mint": "dpkg", "linuxmint": "dpkg", "pop": "dpkg",
+    "popos": "dpkg", "zorin": "dpkg", "elementary": "dpkg", "kali": "dpkg", "parrot": "dpkg", "mx": "dpkg",
+    "devuan": "dpkg", "deepin": "dpkg", "raspbian": "dpkg", "fedora": "rpm", "nobara": "rpm", "bazzite": "rpm",
+    "centos": "rpm", "rocky": "rpm", "almalinux": "rpm", "redhat": "rpm", "rhel": "rpm", "opensuse": "rpm",
+    "opensuse-tumbleweed": "rpm", "opensuse-leap": "rpm", "mageia": "rpm", "nixos": "nix-system",
+    "void": "xbps", "alpine": "apk", "chimera": "apk", "solus": "eopkg", "guix": "guix-system",
+    "slackware": "pkgtool", "crux": "pkgutils", "freebsd": "pkg", "openbsd": "pkg_info", "macos": "brew",
+    "windows": "scoop",
+}
 DRIVER_PRESETS = ["nvidia", "nvidia-open", "nouveau", "amdgpu", "xe", "i915", "apple-gpu"]
 
 
@@ -182,6 +203,36 @@ def real_ram_text():
         return f"{kb / 1048576:.2f} GiB"
     except (OSError, AttributeError):
         return "?"
+
+
+_PKG_COUNT = None
+
+
+def real_package_count():
+    """Total number of installed packages as fastfetch counts them (cached; 0 if unknown)."""
+    global _PKG_COUNT
+    if _PKG_COUNT is None:
+        _PKG_COUNT = 0
+        try:
+            import tempfile
+            with tempfile.NamedTemporaryFile("w", suffix=".jsonc", delete=False) as f:
+                json.dump({"logo": {"type": "none"}, "modules": [{"type": "packages", "key": "P", "format": "{all}"}]}, f)
+            out = subprocess.run(["fastfetch", "-c", f.name, "--pipe", "true"], capture_output=True, text=True,
+                                 timeout=30).stdout
+            os.unlink(f.name)
+            m = re.search(r"(\d+)", out)
+            _PKG_COUNT = int(m.group(1)) if m else 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return _PKG_COUNT
+
+
+def packages_for(name: str) -> str:
+    """'1852 (emerge)': the real package total, credited to the picked distro's package manager."""
+    b = base_id(name)
+    mgr = PKG_MANAGER.get(b) or PKG_MANAGER.get(b.split("-")[0])
+    n = real_package_count()
+    return f"{n} ({mgr})" if mgr and n else ""
 
 
 def real_kernel_release():
@@ -395,7 +446,7 @@ def splice(text, span, new):
     return text[:span[0]] + new + text[span[1]:]
 
 
-TOUCHED_MODULES = ("title", "os", "kernel", "cpu", "gpu", "memory")
+TOUCHED_MODULES = ("title", "os", "kernel", "cpu", "gpu", "memory", "display", "packages")
 
 
 def find_modules_array(text):
@@ -489,27 +540,83 @@ def ff_current_logo(text):
     return m.group(1) if m else "auto"
 
 
-GPU_MARK_RE = re.compile(r"/\*(?:dl|ds)-gpu:(\d+)\*/.*?/\*(?:dl|ds)-gpu-end\*/", re.S)  # ds- = pre-release
+CLONE_RE = {  # modules we expand into one line per fake device, wrapped in comment markers
+    "gpu": re.compile(r"/\*(?:dl|ds)-gpu:(\d+)\*/.*?/\*(?:dl|ds)-gpu-end\*/", re.S),  # ds- = pre-release
+    "display": re.compile(r"/\*dl-display:(\d+)\*/.*?/\*dl-display-end\*/", re.S),
+}
+CLONED_MODULES = tuple(CLONE_RE)
+KEY_PROPS = ("key", "keyColor", "keyIcon", "keyWidth", "outputColor")
 
 
-def strip_gpu_clones(text, origs):
-    """Put the original gpu module back wherever we expanded it into several cards."""
+def strip_clones(text, mtype, origs):
+    """Put the original module back wherever we expanded it into several devices."""
     def back(m):
         k = int(m.group(1))
         return origs[k] if origs and k < len(origs) and origs[k] else m.group(0)
-    return GPU_MARK_RE.sub(back, text)
+    return CLONE_RE[mtype].sub(back, text)
 
 
-def numbered_key(obj, n):
-    m = re.search(r'"key"\s*:\s*"((?:[^"\\]|\\.)*)"', obj)
-    key = json.loads(f'"{m.group(1)}"') if m else "GPU"
+def strip_gpu_clones(text, origs):
+    return strip_clones(text, "gpu", origs)
+
+
+def get_prop(obj, key):
+    m = re.search(r'"%s"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?)' % re.escape(key), obj or "")
+    return json.loads(m.group(1)) if m else None
+
+
+def number_key(key, n):
     core = key.rstrip()
     return f"{core} {n}" + key[len(core):]   # keep trailing padding the user had
 
 
-def ff_apply(text, logo, name, glyph, host="", kernel="", cpu="", gpus=(), ram=""):
-    """Return new config text with logo, OS line, hostname (title line) and kernel line changed.
-    Empty host / kernel = show the real value."""
+def numbered_key(obj, n):
+    return number_key(get_prop(obj, "key") or "GPU", n)
+
+
+def custom_line(base, value, default_key, n=None):
+    """A "custom" module that prints exactly one line, styled like `base`. Unlike gpu/display modules it
+    doesn't depend on detection, so it prints once even on machines with several (or zero) real devices."""
+    obj = {"type": "custom"}
+    for k in KEY_PROPS:
+        v = get_prop(base, k)
+        if v is not None:
+            obj[k] = v
+    key = obj.get("key") or default_key
+    obj["key"] = number_key(key, n) if n else key
+    obj["format"] = value
+    return "{ " + ", ".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in obj.items()) + " }"
+
+
+def expand_clones(text, mtype, rows, origs, pick, default_key):
+    """Replace each `mtype` module by one line per row. pick(base, row) -> text ('' = keep the real line)."""
+    text = strip_clones(text, mtype, origs)
+    spans = find_modules(text, mtype)
+    if len(origs) != len(spans):
+        origs = [None] * len(spans)
+    for k, (sp, orig) in reversed(list(enumerate(zip(spans, origs)))):
+        base = orig or text[sp[0]:sp[1]]
+        if not rows:
+            if orig:
+                text = splice(text, sp, orig)
+            continue
+        clones = []
+        for i, row in enumerate(rows, 1):
+            n = i if len(rows) > 1 else None
+            v = pick(base, row)
+            if v:
+                clones.append(custom_line(base, v, default_key(base), n))
+            else:
+                clones.append(set_key(base, "key", number_key(get_prop(base, "key") or default_key(base), n))
+                              if n else base)
+        line_start = text.rfind("\n", 0, sp[0]) + 1
+        indent = re.match(r"[ \t]*", text[line_start:sp[0]]).group(0)
+        text = splice(text, sp, f"/*dl-{mtype}:{k}*/" + (",\n" + indent).join(clones) + f"/*dl-{mtype}-end*/")
+    return text
+
+
+def ff_apply(text, logo, name, glyph, host="", kernel="", cpu="", gpus=(), ram="", displays=(), packages=""):
+    """Return the config text with the logo and the touched modules changed. Empty values = real ones."""
     spec = logo if isinstance(logo, dict) else {"type": "builtin", "source": logo}
     sp = find_logo_value(text)
     if not sp:
@@ -559,31 +666,22 @@ def ff_apply(text, logo, name, glyph, host="", kernel="", cpu="", gpus=(), ram="
         elif orig:
             text = splice(text, csp, orig)
 
-    # gpu: config may have several gpu modules (name line, driver line). Each one is expanded into
-    # one copy per fake card ("GPU 1", "GPU 2", like real fastfetch), wrapped in /*dl-gpu:K*/ markers.
-    origs = load_state().get("gpu") or []
-    text = strip_gpu_clones(text, origs)
-    gsps = find_modules(text, "gpu")
-    if len(origs) != len(gsps):
-        origs = [None] * len(gsps)
-    rows = [(n, d) for n, d in gpus if n or d]
-    for k, (sp, orig) in reversed(list(enumerate(zip(gsps, origs)))):
-        base = orig or text[sp[0]:sp[1]]
-        if not rows:
-            if orig:
-                text = splice(text, sp, orig)
-            continue
-        drv = is_driver_module(base)
-        clones = []
-        for i, (n, d) in enumerate(rows, 1):
-            v = d if drv else n
-            o = set_key(base, "format", v) if v else base
-            if len(rows) > 1:
-                o = set_key(o, "key", numbered_key(base, i))
-            clones.append(o)
-        line_start = text.rfind("\n", 0, sp[0]) + 1
-        indent = re.match(r"[ \t]*", text[line_start:sp[0]]).group(0)
-        text = splice(text, sp, f"/*dl-gpu:{k}*/" + (",\n" + indent).join(clones) + "/*dl-gpu-end*/")
+    st = load_state()
+    # gpu: a config may have several gpu modules (name line, driver line); each becomes one line per fake
+    # card ("GPU 1", "GPU 2", like real fastfetch on a multi-GPU machine)
+    text = expand_clones(text, "gpu", [(n, d) for n, d in gpus if n or d], st.get("gpu") or [],
+                         lambda base, row: row[1] if is_driver_module(base) else row[0],
+                         lambda base: "Driver" if is_driver_module(base) else "GPU")
+    text = expand_clones(text, "display", [d for d in displays if d], st.get("display") or [],
+                         lambda base, row: row, lambda base: "Display")
+
+    psp = find_module(text, "packages")
+    if psp:
+        orig = st.get("packages")
+        if packages:
+            text = splice(text, psp, set_key(text[psp[0]:psp[1]], "format", packages))
+        elif orig:
+            text = splice(text, psp, orig)
 
     msp = find_mem_module(text)
     if msp:
@@ -633,7 +731,7 @@ def load_state():
         return {}
 
 
-MODULES = ("os", "title", "kernel", "cpu", "memory")
+MODULES = ("os", "title", "kernel", "cpu", "memory", "packages")
 
 
 def save_original(text):
@@ -649,9 +747,10 @@ def save_original(text):
             msp = locate_module(text, mod)
             st[mod] = text[msp[0]:msp[1]] if msp else None
             changed = True
-    if "gpu" not in st:
-        st["gpu"] = [text[a:b] for a, b in find_modules(text, "gpu")]
-        changed = True
+    for mod in CLONED_MODULES:
+        if mod not in st:
+            st[mod] = [text[a:b] for a, b in find_modules(text, mod)]
+            changed = True
     if not changed:
         return
     STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -670,11 +769,12 @@ def ff_restore(text):
             msp = locate_module(text, mod)
             if msp:
                 text = splice(text, msp, st[mod])
-    text = strip_gpu_clones(text, st.get("gpu"))
-    gsps = find_modules(text, "gpu")
-    if st.get("gpu") and len(st["gpu"]) == len(gsps):
-        for sp, orig in reversed(list(zip(gsps, st["gpu"]))):
-            text = splice(text, sp, orig)
+    for mod in CLONED_MODULES:
+        text = strip_clones(text, mod, st.get(mod))
+        spans = find_modules(text, mod)
+        if st.get(mod) and len(st[mod]) == len(spans):
+            for sp, orig in reversed(list(zip(spans, st[mod]))):
+                text = splice(text, sp, orig)
     sp = find_logo_value(text)
     if sp and st.get("logo"):
         text = splice(text, sp, st["logo"])

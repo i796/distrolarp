@@ -13,7 +13,7 @@ from PySide6.QtGui import QFont, QFontDatabase, QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSpinBox,
-    QSplitter, QTabWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget,
+    QFrame, QScrollArea, QSplitter, QTabWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget,
 )
 
 from . import core, i18n
@@ -62,7 +62,7 @@ class Window(QMainWindow):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(QIcon.fromTheme("distrolarp", QIcon(str(ICON_FILE))))
-        self.resize(1260, 900)
+        self.resize(1260, 980)
         self.proc = None
         self.root_proc = None
         self.preview_image = None
@@ -191,6 +191,26 @@ class Window(QMainWindow):
         self.gpu_layout.addLayout(add_line)
         self.add_gpu_row()
         form.addRow(tr("Graphics cards:"), gpu_w)
+
+        self.display_rows = []
+        disp_w = QWidget()
+        self.display_layout = QVBoxLayout(disp_w)
+        self.display_layout.setContentsMargins(0, 0, 0, 0)
+        self.display_layout.setSpacing(4)
+        self.btn_add_display = QPushButton(QIcon.fromTheme("list-add"), tr("Add monitor"))
+        self.btn_add_display.clicked.connect(lambda: (self.add_display_row(), self.timer.start()))
+        add_line = QHBoxLayout()
+        add_line.addWidget(self.btn_add_display)
+        add_line.addStretch()
+        self.display_layout.addLayout(add_line)
+        self.add_display_row()
+        form.addRow(tr("Monitors:"), disp_w)
+        self.packages = combo(core.PACKAGES_PRESETS, tr("empty = real"),
+                              tr("fastfetch only. Filled in with your real package count and the picked "
+                                 "distro's package manager, e.g. “1852 (emerge)”."))
+        self.packages.setMinimumContentsLength(28)
+        self.packages.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        form.addRow(tr("Packages:"), self.packages)
         self.ram = combo(core.RAM_PRESETS, tr("empty = real ({})").format(core.real_ram_text()),
                          tr("fastfetch only. A size (“64 GiB”, “1 TiB”) keeps used memory live and computes "
                             "the total and percentage from the fake size. Any other text is shown as is."))
@@ -198,7 +218,7 @@ class Window(QMainWindow):
         form.addRow(tr("OS line icon:"), self.glyph)
 
         # ---------- right: where to apply
-        self.cb_ff = QCheckBox(tr("fastfetch: logo, OS, kernel, CPU, GPU, memory and hostname (no password)"))
+        self.cb_ff = QCheckBox(tr("fastfetch: logo, OS, kernel, hardware, packages and hostname (no password)"))
         self.cb_ff.setChecked(True)
         self.cb_sys = QCheckBox(tr("Whole system: /etc/os-release and /etc/lsb-release (password)"))
         self.cb_sys.setToolTip(tr("Only NAME, PRETTY_NAME, LOGO, DISTRIB_ID and DISTRIB_DESCRIPTION change.\n"
@@ -234,8 +254,17 @@ class Window(QMainWindow):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
+        # the form scrolls when there are many card/monitor rows, so the preview keeps its size
+        fields_w = QWidget()
+        fl = QVBoxLayout(fields_w)
+        fl.setContentsMargins(0, 0, 4, 0)
+        fl.addLayout(form)
+        fl.addStretch()
+        scroll = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
+        scroll.setWidget(fields_w)
+        self.preview.setMinimumHeight(360)
         rv.addWidget(self.preview, 1)
-        rv.addLayout(form)
+        rv.addWidget(scroll, 1)
         rv.addWidget(box)
         rv.addLayout(btns)
         rv.addWidget(self.status)
@@ -465,6 +494,7 @@ class Window(QMainWindow):
         self.glyph.setText(core.glyph_for(cur.text()))
         self.host.setText(core.hostname_for(cur.text()))
         self.kernel.setText(core.kernel_for(cur.text()))
+        self.packages.setCurrentText(core.packages_for(cur.text()))
         self.timer.start()
 
     def refresh_status(self):
@@ -493,7 +523,10 @@ class Window(QMainWindow):
         def ok(rx, v):
             return v if not v or rx.match(v) else ("\0" if strict else "")
         cpu, gpus, ram = self.hw_values()
+        displays = [c.currentText().strip() for _, c, _ in self.display_rows]
         return dict(
+            displays=[ok(core.HW_RE, d) for d in displays],
+            packages=ok(core.HW_RE, self.packages.currentText().strip()),
             name=self.name.text().strip(),
             host=ok(core.HOST_RE, self.host.text().strip()),
             kernel=ok(core.KERNEL_RE, self.kernel.text().strip()),
@@ -511,7 +544,8 @@ class Window(QMainWindow):
         self.preview_image = spec if spec["type"] in ("kitty", "sixel", "chafa") else None
         f = self.fields()
         self.tmpcfg.write_text(core.ff_apply(self.base_config(), spec, f["name"], self.glyph.text(), f["host"],
-                                             f["kernel"], f["cpu"], f["gpus"], f["ram"]))
+                                             f["kernel"], f["cpu"], f["gpus"], f["ram"], f["displays"],
+                                             f["packages"]))
         args = ["-c", str(self.tmpcfg), "--pipe", "false"]
         if self.preview_image:
             args += ["--logo", "none"]
@@ -549,8 +583,9 @@ class Window(QMainWindow):
             problems.append(tr("Hostname: up to 63 characters: Latin letters, digits and “-” (not first or last)"))
         if f["kernel"] == "\0":
             problems.append(tr("Kernel: up to 64 characters: Latin letters, digits, space and . _ + ~ # : ( ) -"))
-        if "\0" in (f["cpu"], f["ram"]) or any("\0" in pair for pair in f["gpus"]):
-            problems.append(tr("CPU / GPU / driver / memory: up to 96 characters, no { }"))
+        if ("\0" in (f["cpu"], f["ram"], f["packages"]) or "\0" in f["displays"]
+                or any("\0" in pair for pair in f["gpus"])):
+            problems.append(tr("Hardware and package fields: up to 96 characters, no { }"))
         if self.cb_host.isChecked() and not f["host"]:
             problems.append(tr("Type a hostname or untick “Real hostname”"))
         if problems:
@@ -562,7 +597,8 @@ class Window(QMainWindow):
             core.save_original(text)
             spec = self.logo_spec(for_apply=True)
             core.FF_CONFIG.write_text(core.ff_apply(text, spec, f["name"], self.glyph.text(), f["host"],
-                                                    f["kernel"], f["cpu"], f["gpus"], f["ram"]))
+                                                    f["kernel"], f["cpu"], f["gpus"], f["ram"], f["displays"],
+                                                    f["packages"]))
             if self.using_picture() and spec["type"] == "file-raw" and Path(spec["source"]) != self.picture_path():
                 self.load_pictures(select=self.picture_path())  # the new art file shows up in the gallery
         if self.cb_sys.isChecked() or self.cb_host.isChecked():
@@ -605,6 +641,38 @@ class Window(QMainWindow):
         for *_, rm in self.gpu_rows:
             rm.setEnabled(len(self.gpu_rows) > 1)
         self.btn_add_gpu.setEnabled(len(self.gpu_rows) < 8)
+
+    def add_display_row(self):
+        if len(self.display_rows) >= 8:
+            return
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        c = self._combo(core.DISPLAY_PRESETS, tr("empty = real monitor"))
+        rm = QToolButton(icon=QIcon.fromTheme("list-remove"), toolTip=tr("Remove this monitor"))
+        if rm.icon().isNull():
+            rm.setText("−")
+        h.addWidget(c, 1)
+        h.addWidget(rm)
+        entry = (row, c, rm)
+        rm.clicked.connect(lambda: self.remove_display_row(entry))
+        self.display_rows.append(entry)
+        self.display_layout.insertWidget(len(self.display_rows) - 1, row)
+        self.update_display_buttons()
+
+    def remove_display_row(self, entry):
+        if len(self.display_rows) <= 1:
+            return
+        self.display_rows.remove(entry)
+        entry[0].hide()
+        entry[0].deleteLater()
+        self.update_display_buttons()
+        self.timer.start()
+
+    def update_display_buttons(self):
+        for *_, rm in self.display_rows:
+            rm.setEnabled(len(self.display_rows) > 1)
+        self.btn_add_display.setEnabled(len(self.display_rows) < 8)
 
     def hw_values(self):
         """(cpu, [(gpu, driver), ...], ram)"""

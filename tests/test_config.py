@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from conftest import HAS_GPU, ds, needs_fastfetch
+from conftest import ds, needs_fastfetch
 
 
 def module(text, mtype):
@@ -67,20 +67,60 @@ def test_kernel_and_cpu(ff):
     assert fmt(module(out, "cpu")) == "{1} @ {7}"
 
 
+def lines_in(out, mtype):
+    """(type, key, format) of every module object inside our clone markers for mtype, in order."""
+    res = []
+    for block in re.findall(r"/\*dl-%s:\d+\*/(.*?)/\*dl-%s-end\*/" % (mtype, mtype), out, re.S):
+        for a, b in ds.scan_objects(block):
+            obj = block[a:b]
+            res.append((ds.get_prop(obj, "type"), ds.get_prop(obj, "key"), fmt(obj)))
+    return res
+
+
 def test_gpu_rows(ff):
     original = ff.load("boxed.jsonc")
     out = ff.apply(gpus=[("RTX 5090", "nvidia"), ("RX 9070 XT", "amdgpu")])
-    gpus = [out[a:b] for a, b in ds.find_modules(out, "gpu")]
-    assert [fmt(g) for g in gpus] == ["RTX 5090", "RX 9070 XT", "nvidia", "amdgpu"]
-    assert '"key": "  󰊴 GPU 1"' in gpus[0] and '"key": "   GPU Driver 2"' in gpus[3]
-    assert out.count("/*dl-gpu:") == 2
+    assert lines_in(out, "gpu") == [
+        ("custom", "  󰊴 GPU 1", "RTX 5090"), ("custom", "  󰊴 GPU 2", "RX 9070 XT"),
+        ("custom", "   GPU Driver 1", "nvidia"), ("custom", "   GPU Driver 2", "amdgpu")]
+    assert '"keyColor": "blue"' in out.split("/*dl-gpu:0*/")[1].split("/*dl-gpu-end*/")[0]
     out = ff.apply(gpus=[("S3 ViRGE/DX", "")])
-    gpus = [out[a:b] for a, b in ds.find_modules(out, "gpu")]
-    assert [fmt(g) for g in gpus] == ["S3 ViRGE/DX", "{3}"]
-    assert '"key": "  󰊴 GPU"' in gpus[0], "single card: no numbering"
+    assert lines_in(out, "gpu") == [("custom", "  󰊴 GPU", "S3 ViRGE/DX"), ("gpu", "   GPU Driver", "{3}")]
     out = ff.apply(gpus=[("", "")])
     assert "/*dl-gpu" not in out
     assert ff.restore() == original
+
+
+def test_displays(ff):
+    original = ff.load("boxed.jsonc")
+    out = ff.apply(displays=["3840x2160 @ 240Hz", "2560x1440 @ 165Hz"])
+    assert lines_in(out, "display") == [("custom", "  󰍹 Display 1", "3840x2160 @ 240Hz"),
+                                        ("custom", "  󰍹 Display 2", "2560x1440 @ 165Hz")]
+    out = ff.apply(displays=["1024x768 @ 60Hz"])
+    assert lines_in(out, "display") == [("custom", "  󰍹 Display", "1024x768 @ 60Hz")]
+    out = ff.apply(displays=[])
+    assert "/*dl-display" not in out
+    assert ff.restore() == original
+
+
+def test_packages(ff):
+    original = ff.load("strings.jsonc").replace('"host",', '"host",\n        "packages",')
+    ff.config.write_text(original)
+    out = ff.apply(packages="1337 (emerge)")
+    assert fmt(module(out, "packages")) == "1337 (emerge)"
+    out = ff.apply(packages="")
+    assert fmt(module(out, "packages")) is None
+    assert ff.restore() == ds.prepare_config(original)
+
+
+def test_packages_for():
+    ds._PKG_COUNT = 1852
+    try:
+        assert ds.packages_for("Gentoo") == "1852 (emerge)"
+        assert ds.packages_for("ubuntu_small") == "1852 (dpkg)"
+        assert ds.packages_for("TempleOS") == ""
+    finally:
+        ds._PKG_COUNT = None
 
 
 @pytest.mark.parametrize("ram,expect", [
@@ -141,7 +181,7 @@ def test_ansi_to_html():
 def test_fastfetch_accepts_result(ff, fixture):
     ff.load(fixture)
     ff.apply(host="gentoo", kernel="7.0-gentoo", cpu="Fake CPU", gpus=[("GPU A", "a"), ("GPU B", "b")],
-             ram="64 GiB")
+             ram="64 GiB", displays=["3840x2160 @ 240Hz", "1024x768 @ 60Hz"], packages="1337 (emerge)")
     r = subprocess.run(["fastfetch", "-c", str(ff.config), "--pipe", "true", "--logo", "none"],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and not r.stderr.strip(), r.stderr
@@ -149,10 +189,14 @@ def test_fastfetch_accepts_result(ff, fixture):
     assert "Gentoo Linux" in out and "7.0-gentoo" in out and re.search(r"@ ?gentoo", out)
     if '"cpu"' in cfg:
         assert "Fake CPU" in out
-    if '"gpu"' in cfg and HAS_GPU:
-        assert "GPU A" in out and "GPU B" in out
+    if '"gpu"' in cfg:
+        assert "GPU A" in out and "GPU B" in out  # custom lines: printed even without a real GPU
     if ds.MEM_MARK in cfg:
         assert "/ 64.00 GiB" in out
+    if "/*dl-display" in cfg:
+        assert "3840x2160 @ 240Hz" in out and "1024x768 @ 60Hz" in out
+    if '"packages"' in cfg:
+        assert "1337 (emerge)" in out
 
 
 @needs_fastfetch

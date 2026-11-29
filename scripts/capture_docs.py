@@ -46,13 +46,20 @@ def real_tokens():
     cfg.write_text(_json.dumps({"logo": {"type": "none"}, "modules": [
         {"type": "cpu", "key": "x", "format": "{name}"}, {"type": "gpu", "key": "x", "format": "{name}"},
         {"type": "gpu", "key": "x", "format": "{driver}"}, {"type": "memory", "key": "x", "format": "{total}"},
-        {"type": "host", "key": "x", "format": "{name}"}, {"type": "chassis", "key": "x", "format": "{vendor}"}]}))
+        {"type": "host", "key": "x", "format": "{name}"}, {"type": "chassis", "key": "x", "format": "{vendor}"},
+        {"type": "display", "key": "x", "format": "{name}"}, {"type": "display", "key": "x"},
+        {"type": "packages", "key": "x"}]}))
     try:
         out = subprocess.run(["fastfetch", "--pipe", "true", "-c", str(cfg)], capture_output=True, text=True,
                              timeout=30).stdout
-        toks |= {line.split(":", 1)[1].strip() for line in out.splitlines() if ":" in line}
+        for line in out.splitlines():
+            if ":" in line:
+                val = line.split(":", 1)[1].strip()
+                toks.add(val)
+                toks |= {part.strip() for part in val.split(",")}  # "32 (flatpak), 1779 (pacman)" pieces
     except (OSError, subprocess.SubprocessError):
         pass
+    toks.add(str(core.real_package_count()))
     toks = {t.strip() for t in toks if t and len(t.strip()) >= 4}
     host = core.current_hostname()
     if host and host not in ("archlinux", "localhost"):
@@ -68,6 +75,10 @@ core.current_hostname = lambda: "archlinux"
 core.real_cpu_name = lambda: "Generic x86-64 CPU"
 core.real_ram_text = lambda: "16.00 GiB"
 core.real_kernel_release = lambda: "6.17.9-arch1-1"
+core.real_package_count = lambda: 1524
+_real_pkgs_for = core.packages_for
+# distros without a known package manager leave the field empty (= real line); never show that here
+core.packages_for = lambda name: _real_pkgs_for(name) or "1524 (dpkg)"
 core.SYS_STATE = WORK / "no-system-state"
 
 from PySide6.QtGui import QColor, QFont, QIcon, QPalette  # noqa: E402
@@ -145,8 +156,14 @@ def gif(frames, out, fps=8, width=960):
 
 
 def fill_hardware(w, gpus=(("NVIDIA GeForce RTX 4090", "nvidia"),), cpu="AMD Ryzen 9 9950X3D @ 5.75 GHz",
-                  ram="64 GiB"):
+                  ram="64 GiB", displays=("3840x2160 @ 240Hz [External]",)):
     w.cpu.setCurrentText(cpu)
+    while len(w.display_rows) > len(displays):
+        w.remove_display_row(w.display_rows[-1])
+    while len(w.display_rows) < len(displays):
+        w.add_display_row()
+    for (_, c, _), d in zip(w.display_rows, displays):
+        c.setCurrentText(d)
     while len(w.gpu_rows) < len(gpus):
         w.add_gpu_row()
     for (_, n, d, _), (gn, gd) in zip(w.gpu_rows, gpus):
@@ -189,7 +206,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     i18n.setup("en")
     w = dsapp.Window()
-    w.resize(1280, 920)
+    w.resize(1280, 1010)
     w.show()
     app.processEvents()
 
@@ -212,7 +229,8 @@ def main():
     w.search.setText("fedora")
     while len(w.gpu_rows) > 1:
         w.remove_gpu_row(w.gpu_rows[-1])
-    fill_hardware(w, gpus=(("S3 ViRGE/DX", "s3virge"),), cpu="Intel(R) Pentium(R) 4 @ 3.00 GHz", ram="512 MiB")
+    fill_hardware(w, gpus=(("S3 ViRGE/DX", "s3virge"),), cpu="Intel(R) Pentium(R) 4 @ 3.00 GHz", ram="512 MiB",
+                  displays=("1024x768 @ 60Hz [External]",))
     settle(w)
     fr.snap(w, 8)
     w.cpu.setCurrentText("AMD Ryzen Threadripper PRO 7995WX @ 5.14 GHz")
@@ -228,6 +246,13 @@ def main():
         w.gpu_rows[-1][2].setCurrentText("nvidia")
         settle(w)
         fr.snap(w, 6)
+    w.display_rows[0][1].setCurrentText("7680x4320 @ 120Hz [External]")
+    settle(w)
+    fr.snap(w, 6)
+    w.add_display_row()
+    w.display_rows[-1][1].setCurrentText("5120x1440 @ 240Hz [External]")
+    settle(w)
+    fr.snap(w, 6)
     for ram in ("128 GiB", "1 TiB"):
         w.ram.setCurrentText(ram)
         settle(w)
@@ -290,7 +315,7 @@ def main():
     w.close()
     i18n.setup("ru")
     w = dsapp.Window()
-    w.resize(1280, 920)
+    w.resize(1280, 1010)
     w.show()
     w.search.setText("gentoo")
     fill_hardware(w)

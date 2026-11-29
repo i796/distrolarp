@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/i796/distrolarp/actions/workflows/tests.yml/badge.svg)](https://github.com/i796/distrolarp/actions/workflows/tests.yml)
 
-A small desktop app that changes what [fastfetch](https://github.com/fastfetch-cli/fastfetch) says about your machine. Pick Gentoo from a list and fastfetch shows the Gentoo logo, "Gentoo Linux", a Gentoo-style kernel string and a matching hostname. You can also type in whatever CPU, graphics cards and memory you like, or use your own picture as the logo.
+A small desktop app that changes what [fastfetch](https://github.com/fastfetch-cli/fastfetch) says about your machine. Pick Gentoo from a list and fastfetch shows the Gentoo logo, "Gentoo Linux", a Gentoo-style kernel string and a matching hostname. You can also type in whatever CPU, graphics cards, monitors, memory and package count you like, or use your own picture as the logo.
 
 It edits your existing fastfetch config in place and keeps your comments and layout. One button puts everything back.
 
@@ -18,7 +18,9 @@ All of fastfetch's built-in logos (about 550 on fastfetch 2.71) are in a searcha
 
 ### Hardware
 
-CPU, any number of graphics cards (shown as `GPU 1`, `GPU 2`, the way fastfetch shows real multi-GPU machines), their drivers, and total memory. If you enter a memory size such as `64 GiB`, used memory stays live and the percentage is worked out against the size you typed. Empty fields show the real values.
+CPU, any number of graphics cards (shown as `GPU 1`, `GPU 2`, the way fastfetch shows real multi-GPU machines) and their drivers, any number of monitors, and total memory. If you enter a memory size such as `64 GiB`, used memory stays live and the percentage is worked out against the size you typed. Empty fields show the real values.
+
+The Packages line is filled in when you pick a distro: your real package count, credited to that distro's package manager, so Gentoo gives you something like `1852 (emerge)` and Fedora `1852 (rpm)`. You can type anything else there too.
 
 ![Hardware fields](docs/demo-hardware.gif)
 
@@ -81,7 +83,7 @@ To uninstall: press **Restore fastfetch** and **Restore system** first, then run
 
 ## How it edits your config
 
-Your `~/.config/fastfetch/config.jsonc` is never re-serialised. DistroLarp finds the `logo` block and the `os`, `title`, `kernel`, `cpu`, `gpu` and `memory` modules and replaces only those spans of text, so comments, ordering and formatting stay as they were. If you have no config yet, it starts from what `fastfetch --gen-config` writes. Modules written as plain strings (`"os"`) are turned into objects (`{ "type": "os" }`) so they can carry a format.
+Your `~/.config/fastfetch/config.jsonc` is never re-serialised. DistroLarp finds the `logo` block and the `os`, `title`, `kernel`, `packages`, `cpu`, `gpu`, `display` and `memory` modules and replaces only those spans of text, so comments, ordering and formatting stay as they were. If you have no config yet, it starts from what `fastfetch --gen-config` writes. Modules written as plain strings (`"os"`) are turned into objects (`{ "type": "os" }`) so they can carry a format.
 
 The untouched versions are saved in `~/.config/distrolarp/state.json` the first time you apply, and a full copy of the file goes to `config.jsonc.distrolarp.bak`. **Restore fastfetch** splices the saved versions back in.
 
@@ -89,7 +91,7 @@ A few details:
 
 - The hostname is replaced inside the title format and keeps the title colour (`{#title}gentoo{#}`).
 - A fake memory size turns the memory module into a command module that reads `/proc/meminfo`, so the "used" number stays real.
-- Extra graphics cards are copies of your GPU modules, wrapped in `/*dl-gpu:N*/ … /*dl-gpu-end*/` comments so they can be removed cleanly.
+- Each GPU and display module becomes one line per card or monitor you entered, wrapped in `/*dl-gpu:N*/ … /*dl-gpu-end*/` (or `dl-display`) comments so they can be removed cleanly. Filled-in lines are `custom` modules with your key and colours. A real `gpu` or `display` module prints once per detected device, so a fake card would otherwise show up twice on a machine with two GPUs, or not at all on one without.
 
 [`examples/boxed.jsonc`](examples/boxed.jsonc) is the layout used in the screenshots, if you want a starting point.
 

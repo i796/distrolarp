@@ -22,8 +22,18 @@ RU = {
     "Apply": "Применить",
     "Apply to": "Где применить",
     "Brightness:": "Яркость:",
-    "CPU / GPU / driver / memory: up to 96 characters, no { }":
-        "Процессор / видеокарта / драйвер / оперативка: до 96 символов, без { }",
+    "Hardware and package fields: up to 96 characters, no { }":
+        "Поля железа и пакетов: до 96 символов, без { }",
+    "Add monitor": "Добавить монитор",
+    "Monitors:": "Мониторы:",
+    "Remove this monitor": "Убрать этот монитор",
+    "empty = real monitor": "пусто = настоящий монитор",
+    "empty = real": "пусто = настоящие",
+    "Packages:": "Пакеты:",
+    "fastfetch only. Filled in with your real package count and the picked distro's package manager, "
+    "e.g. “1852 (emerge)”.":
+        "Только для fastfetch. Подставляется настоящее число пакетов и пакетный менеджер выбранного "
+        "дистрибутива, например «1852 (emerge)».",
     "CPU:": "Процессор:",
     "Changes the actual hostname: shell prompt, KDE Connect, name on the network.\n"
     "“Restore system” puts the previous name back.":
@@ -104,8 +114,8 @@ RU = {
     "fastfetch was not found. Install it first.": "fastfetch не найден. Сначала установи его.",
     "fastfetch {} is older than {}; some lines may not look right.":
         "fastfetch {} старше {}, некоторые строки могут выглядеть неправильно.",
-    "fastfetch: logo, OS, kernel, CPU, GPU, memory and hostname (no password)":
-        "fastfetch: логотип, OS, ядро, CPU, GPU, оперативка и имя компьютера (без пароля)",
+    "fastfetch: logo, OS, kernel, hardware, packages and hostname (no password)":
+        "fastfetch: логотип, OS, ядро, железо, пакеты и имя компьютера (без пароля)",
     "host": "хост",
     "pkexec (polkit) is needed for system-wide changes.": "Для изменений в системе нужен pkexec (polkit).",
     "system": "система",
