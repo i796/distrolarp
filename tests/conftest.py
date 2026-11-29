@@ -16,6 +16,26 @@ HAS_FASTFETCH = shutil.which("fastfetch") is not None
 needs_fastfetch = pytest.mark.skipif(not HAS_FASTFETCH, reason="fastfetch not installed")
 
 
+def _detects_gpu():
+    """CI runners usually have no GPU; fastfetch then can't print a (fake) GPU line at all."""
+    if not HAS_FASTFETCH:
+        return False
+    import json
+    import subprocess
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonc", delete=False) as f:
+        json.dump({"logo": {"type": "none"}, "modules": [{"type": "gpu", "key": "G", "format": "probe-ok"}]}, f)
+    try:
+        out = subprocess.run(["fastfetch", "-c", f.name, "--pipe", "true"], capture_output=True, text=True,
+                             timeout=30).stdout
+    finally:
+        os.unlink(f.name)
+    return "probe-ok" in out
+
+
+HAS_GPU = _detects_gpu()
+
+
 @pytest.fixture
 def ff(tmp_path, monkeypatch):
     """Isolated XDG layout; returns a helper that loads a fixture as the user's config."""

@@ -2,14 +2,21 @@ name: tests
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false  # one broken combination shouldn't cancel the others
       matrix:
-        python: ["3.9", "3.12", "3.13"]
+        os: [ubuntu-latest]
+        python: ["3.12", "3.14"]
         fastfetch: ["2.15.0", "latest"]
+        include:
+          # setup-python has no 3.9 build for Ubuntu 26.04 (ubuntu-latest); 24.04 still has one
+          - { os: ubuntu-24.04, python: "3.9", fastfetch: "2.15.0" }
+          - { os: ubuntu-24.04, python: "3.9", fastfetch: "latest" }
+    name: py${{ matrix.python }} / fastfetch ${{ matrix.fastfetch }} / ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install fastfetch ${{ matrix.fastfetch }}

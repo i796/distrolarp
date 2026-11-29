@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from conftest import ds, needs_fastfetch
+from conftest import HAS_GPU, ds, needs_fastfetch
 
 
 def module(text, mtype):
@@ -149,7 +149,7 @@ def test_fastfetch_accepts_result(ff, fixture):
     assert "Gentoo Linux" in out and "7.0-gentoo" in out and re.search(r"@ ?gentoo", out)
     if '"cpu"' in cfg:
         assert "Fake CPU" in out
-    if '"gpu"' in cfg:
+    if '"gpu"' in cfg and HAS_GPU:
         assert "GPU A" in out and "GPU B" in out
     if ds.MEM_MARK in cfg:
         assert "/ 64.00 GiB" in out
