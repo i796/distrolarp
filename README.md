@@ -1,5 +1,7 @@
 # DistroLarp
 
+[![tests](https://github.com/i796/distrolarp/actions/workflows/tests.yml/badge.svg)](https://github.com/i796/distrolarp/actions/workflows/tests.yml)
+
 A small desktop app that changes what [fastfetch](https://github.com/fastfetch-cli/fastfetch) says about your machine. Pick Gentoo from a list and fastfetch shows the Gentoo logo, "Gentoo Linux", a Gentoo-style kernel string and a matching hostname. You can also type in whatever CPU, graphics cards and memory you like, or use your own picture as the logo.
 
 It edits your existing fastfetch config in place and keeps your comments and layout. One button puts everything back.
@@ -102,13 +104,14 @@ The interface is in English and Russian. It follows your locale, and you can swi
 Tested:
 
 - An Arch-based system with KDE Plasma 6 on Wayland, Python 3.14, PySide6 6.12, fastfetch 2.71.
-- The test suite (`python -m pytest tests`) covers the config editing, the ASCII converter, the root helper (against a fake root) and the translations. It also runs fastfetch on the edited configs and checks the output.
-- The root helper is tested against a fake root. An earlier build's system-wide mode was used on the machine above; the current build's polkit flow hasn't been run on a real system yet.
+- CI runs the test suite on every push with Python 3.9, 3.12 and 3.14, each against fastfetch 2.15.0 (the minimum) and the latest release, on Ubuntu 24.04 and 26.04.
+- The test suite (`python -m pytest tests`) covers the config editing, the ASCII converter, the root helper (against a fake root) and the translations. It also runs fastfetch on the edited configs and checks the output. CI runners have no GPU, so the GPU lines are only checked on machines that have one.
+- An earlier build's system-wide mode was used on the machine above; the current build's polkit flow hasn't been run on a real system yet.
 
 Not tested:
 
 - Other distros and desktops. Apart from the optional pacman hook, nothing in the code is specific to Arch or KDE, but it hasn't been run anywhere else yet.
-- fastfetch versions older than 2.71. The minimum of 2.15 comes from the changelog: `{#title}` colour placeholders, used for the hostname, arrived in 2.15.0. `scripts/compat-matrix.sh` runs the tests against older official release binaries if you want to check a specific version.
+- fastfetch releases between 2.15 and the latest, other than in CI. 2.15 is the floor because the `{#title}` colour placeholders used for the hostname arrived in 2.15.0. `scripts/compat-matrix.sh` runs the tests against any official release binary if you want to check a specific version.
 - Kitty and sixel output hasn't been checked in a live terminal yet. The preview in the app shows the picture itself rather than what your terminal will draw, so if nothing appears in the terminal, try sixel, chafa or the ASCII converter.
 
 The screenshots and GIFs are offscreen renders made by [`scripts/capture_docs.py`](scripts/capture_docs.py) with a demo config and fake hardware values. They aren't photos of a terminal.
