@@ -12,21 +12,21 @@ makedepends=('git')
 checkdepends=('python-pytest')
 provides=('distrolarp')
 conflicts=('distrolarp')
-source=("git+$url.git")
+source=("distrolarp-src::git+$url.git")
 sha256sums=('SKIP')
 
 pkgver() {
-    cd distrolarp
+    cd distrolarp-src
     printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 check() {
-    cd distrolarp
+    cd distrolarp-src
     python -m pytest -q tests
 }
 
 package() {
-    cd distrolarp
+    cd distrolarp-src
     DESTDIR="$pkgdir" ./install.sh --prefix /usr
     # root-owned helper + pacman hook that the app prefers over its self-installing fallback
     install -Dm755 distrolarp/helper/distrolarp-helper "$pkgdir/usr/lib/distrolarp/distrolarp-helper"
